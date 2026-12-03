@@ -20,7 +20,7 @@
 
 import * as db from "./db.js";
 import { state, noPeriodo } from "./state.js";
-import { fmt, esc, shortDate, today } from "./utils.js";
+import { fmt, esc, shortDate, today, yearOf } from "./utils.js";
 import { toast, confirmModal } from "./ui.js";
 
 /** Código do grupo cujas categorias contam como prendas. */
@@ -175,7 +175,27 @@ function filtrarBlocos(blocos) {
 
 // ═══ Render ═══
 
-const anoDe = d => String(d || "").slice(0, 4) === String(state.year);
+const anoDe = d => yearOf(d) === state.year;
+
+/**
+ * Anos com prendas manuais, para o seletor do topo.
+ *
+ * As que vêm de um movimento não contam aqui: o ano delas é o do
+ * movimento, e esse o seletor já conhece.
+ */
+export function anosDasPrendas() {
+  return [...new Set(prendas
+    .filter(p => !p.transaction_id && p.gift_date)
+    .map(p => yearOf(p.gift_date)))];
+}
+
+/**
+ * Uma data já escrita até ao fim?
+ *
+ * Ao escrever 2021 num campo de data, o browser dá por boas as datas
+ * do ano 0002, 0020 e 0202 pelo caminho.
+ */
+const dataCompleta = d => yearOf(d) >= 1900;
 
 export async function renderPrendasPage() {
   const wrap = document.getElementById("prendas-conteudo");
@@ -228,6 +248,10 @@ export async function renderPrendasPage() {
     .sort((a, b) => String(a.gift_date).localeCompare(String(b.gift_date)));
 
   preencherFiltros(categorias);
+
+  // As prendas chegam depois do arranque e mudam de data: o seletor de
+  // anos, que vive no app.js, refaz-se a partir daqui.
+  document.dispatchEvent(new CustomEvent("prendas-changed"));
 
   const dadas = filtrarBlocos(blocosDadas(movimentos, porMovimento, manuais("given")));
   const recebidas = filtrarBlocos(
@@ -692,7 +716,10 @@ function ligarEventos(categorias) {
       if (recetor) v.recipient_id = pessoaDe(recetor);
       // Só os manuais têm data e evento próprios; nos movimentos
       // vêm de lá e enviá-los aqui sobrescrevia-os com nulos.
-      if (dataEl) v.gift_date = dataEl.value || null;
+      // Uma data a meio não vai: fica a que estava.
+      if (dataEl && (!dataEl.value || dataCompleta(dataEl.value))) {
+        v.gift_date = dataEl.value || null;
+      }
       if (eventoEl) v.event_category_id = eventoEl.value || null;
       return v;
     };
@@ -723,7 +750,16 @@ function ligarEventos(categorias) {
 
     if (titulo) titulo.onchange = gravar;
     if (preco) preco.onchange = gravar;
-    if (dataEl) dataEl.onchange = gravar;
+    if (dataEl) dataEl.onchange = async () => {
+      const data = dataEl.value;
+      if (data && !dataCompleta(data)) return;
+      await gravar();
+      // Mudou de ano e saiu da vista: dizer para onde foi.
+      const gravada = prendas.find(p => p.id === giftId)?.gift_date;
+      if (data && gravada === data && !anoDe(data)) {
+        toast(`A prenda passou para ${yearOf(data)}.`, "ok");
+      }
+    };
     if (eventoEl) eventoEl.onchange = gravar;
 
     [dador, recetor].filter(Boolean).forEach(sel => {
@@ -877,9 +913,9 @@ async function apagar(giftId) {
 /**
  * Cria uma prenda sem movimento por trás.
  *
- * A data abre no ano que está seleccionado no topo: registar uma
- * prenda de 2025 estando a ver 2026 far-la-ia desaparecer do ecrã
- * mal fosse gravada.
+ * A data abre no ano que está seleccionado no topo. Se for escolhida
+ * uma de outro ano, a página salta para ele: ficar onde estava fazia a
+ * prenda desaparecer do ecrã mal fosse gravada.
  */
 async function criarManual(direccao, categorias) {
   const hoje = today();
@@ -907,7 +943,7 @@ async function criarManual(direccao, categorias) {
   });
   if (!res) return;
 
-  if (!res.data) return toast("Indica a data da prenda.", "err");
+  if (!res.data || !dataCompleta(res.data)) return toast("Indica a data da prenda.", "err");
 
   try {
     const nova = await db.insertGift({
@@ -921,8 +957,15 @@ async function criarManual(direccao, categorias) {
       price: Number(res.preco) || 0,
     });
     prendas.push(nova);
-    toast("Prenda registada.", "ok");
-    await renderPrendasPage();
+    if (anoDe(nova.gift_date)) {
+      toast("Prenda registada.", "ok");
+      await renderPrendasPage();
+    } else {
+      state.year = yearOf(nova.gift_date);
+      toast(`Prenda registada em ${state.year}.`, "ok");
+      // Repinta tudo: a contagem e o saldo do topo também são do ano.
+      document.dispatchEvent(new CustomEvent("period-changed"));
+    }
   } catch (err) {
     console.error("Erro ao criar a prenda manual:", err);
     toast("Não foi possível criar a prenda.", "err");

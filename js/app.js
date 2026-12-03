@@ -24,7 +24,7 @@ import { initTheme } from "./theme.js";
 import { initOpenBanking, sincronizarSeAntigo } from "./openbanking.js";
 import { initContas, renderContas, construirFiltroContas } from "./contas.js";
 import { initCategoriesPage, renderCategoriesPage } from "./categorias-page.js";
-import { initPrendasPage, renderPrendasPage } from "./prendas.js";
+import { initPrendasPage, renderPrendasPage, anosDasPrendas } from "./prendas.js";
 
 // ═══ Arranque ═══
 
@@ -225,6 +225,9 @@ document.getElementById("login-magic").onclick = async () => {
 
 // ═══ Período ═══
 
+const anosComMovimentos = () =>
+  new Set(state.transactions.map(t => Number(t.value_date.slice(0, 4))));
+
 function buildPeriodSelectors() {
   const monthSel = document.getElementById("select-month");
   const yearSel = document.getElementById("select-year");
@@ -234,9 +237,12 @@ function buildPeriodSelectors() {
     `<option value="${ANUAL}"${state.month === ANUAL ? " selected" : ""}>Anual</option>` +
     `<option value="${PRENDAS}"${state.month === PRENDAS ? " selected" : ""}>Prendas</option>`;
 
-  const years = new Set(state.transactions.map(t => Number(t.value_date.slice(0, 4))));
+  const years = anosComMovimentos();
   years.add(new Date().getFullYear());
   years.add(state.year);
+  // Uma prenda manual não tem movimento por trás, e o ano dela pode não
+  // ter nenhum. Só nas Prendas: nas outras vistas era um ano vazio.
+  if (state.month === PRENDAS) anosDasPrendas().forEach(y => years.add(y));
   const sorted = [...years].sort((a, b) => b - a);
 
   yearSel.innerHTML = sorted.map(y =>
@@ -265,12 +271,24 @@ function shiftMonth(delta) {
 // ao carregar num separador. Sem isto, sair das Prendas atirava para
 // o mês actual e perdia-se o período em que se estava.
 let mesAntesDasPrendas = null;
+let anoAntesDasPrendas = null;
+
+/**
+ * Um ano só com prendas não existe fora delas: ao sair volta-se ao
+ * ano de onde se veio. Um ano com movimentos mantém-se.
+ */
+function sairDoAnoDasPrendas() {
+  if (!anosComMovimentos().has(state.year)) {
+    state.year = anoAntesDasPrendas ?? new Date().getFullYear();
+  }
+}
 
 function switchPage(page) {
   // As Prendas ocupam a área toda: carregar num separador é sair
   // delas, e o seletor tem de deixar de as mostrar.
   if (state.month === PRENDAS) {
     state.month = mesAntesDasPrendas ?? new Date().getMonth();
+    sairDoAnoDasPrendas();
     buildPeriodSelectors();
   }
 
@@ -452,8 +470,13 @@ function bindEvents() {
 
   document.getElementById("select-month").onchange = e => {
     const novo = Number(e.target.value);
-    if (novo === PRENDAS && state.month !== PRENDAS) mesAntesDasPrendas = state.month;
+    if (novo === PRENDAS && state.month !== PRENDAS) {
+      mesAntesDasPrendas = state.month;
+      anoAntesDasPrendas = state.year;
+    }
+    if (novo !== PRENDAS && state.month === PRENDAS) sairDoAnoDasPrendas();
     state.month = novo;
+    buildPeriodSelectors();
     renderAll();
   };
   document.getElementById("select-year").onchange = e => {
@@ -475,6 +498,7 @@ function bindEvents() {
   document.addEventListener("data-changed", renderAll);
   document.addEventListener("period-changed", renderAll);
   document.addEventListener("theme-changed", renderAll);
+  document.addEventListener("prendas-changed", buildPeriodSelectors);
 
   // Atalhos de teclado
   document.addEventListener("keydown", e => {

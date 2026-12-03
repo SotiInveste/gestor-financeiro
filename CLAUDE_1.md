@@ -606,6 +606,17 @@ traço tracejado. Os resumos por pessoa têm a classe `prendas-resumo` para não
 herdarem os 560 px mínimos do resumo da Wheelt — têm duas colunas, e no
 telemóvel o valor ficava fora do ecrã.
 
+**O seletor de anos junta os das prendas manuais** (`anosDasPrendas()`), mas
+só nesta vista. Saía só dos movimentos, e uma prenda de 2021 sem movimentos
+nesse ano ficava gravada e inalcançável. Ao sair das Prendas, um ano sem
+movimentos volta ao de onde se veio. Criar uma prenda noutro ano salta para
+ele. E o campo da data ignora anos abaixo de 1900: ao escrever «2021» o
+browser dispara `change` com 0002, 0020 e 0202 pelo caminho.
+
+**`fetchTransactions()` lê em páginas de 1000.** O Supabase corta aí sem
+avisar, e como vêm dos mais recentes para trás eram os anos antigos que
+faltavam.
+
 ### Dois eixos: origem e direcção
 
 - **Origem** — a prenda vem de um movimento, ou é um registo manual

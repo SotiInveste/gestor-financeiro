@@ -12,15 +12,36 @@ export function getUserId() { return currentUserId; }
 
 // ─── Movimentos ───
 
-/** Carrega todos os movimentos não arquivados do utilizador. */
+/** Linhas por pedido. O Supabase corta por omissão às 1000. */
+const PAGINA = 1000;
+
+/**
+ * Carrega todos os movimentos não arquivados do utilizador.
+ *
+ * Em páginas: o Supabase devolve no máximo 1000 linhas por pedido e
+ * não avisa que cortou. Como vêm dos mais recentes para os mais
+ * antigos, eram os anos antigos que desapareciam.
+ *
+ * O id desempata a ordem — sem ele, movimentos do mesmo dia podiam
+ * repetir-se ou faltar na passagem de uma página para a outra.
+ *
+ * Avança pelo que chegou, e só pára numa página vazia: se o limite do
+ * projecto for menor do que PAGINA, uma página curta não é a última.
+ */
 export async function fetchTransactions() {
-  const { data, error } = await sb
-    .from("fin_transactions")
-    .select("*")
-    .is("deleted_at", null)
-    .order("value_date", { ascending: false });
-  if (error) throw error;
-  return data || [];
+  const todos = [];
+  for (;;) {
+    const { data, error } = await sb
+      .from("fin_transactions")
+      .select("*")
+      .is("deleted_at", null)
+      .order("value_date", { ascending: false })
+      .order("id")
+      .range(todos.length, todos.length + PAGINA - 1);
+    if (error) throw error;
+    if (!data?.length) return todos;
+    todos.push(...data);
+  }
 }
 
 /** Insere vários movimentos de uma vez (importação). */
