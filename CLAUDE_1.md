@@ -591,8 +591,8 @@ dos dois — chega-se lá pelo seletor.
 ## Prendas
 
 Página própria (`js/prendas.js`), aberta pelo valor **Prendas** no seletor de
-período. Migrações **010** (tabelas), **011** (validação e imagem) e **012**
-(direcção e registos manuais).
+período. Migrações **010** (tabelas), **011** (validação e imagem), **012**
+(direcção e registos manuais) e **016** (várias pessoas por prenda).
 
 Lê os movimentos do **grupo 29**, do ano inteiro e de todas as contas —
 identificado pelo `code`, como o resumo por grupo, e pela mesma razão.
@@ -617,6 +617,13 @@ browser dispara `change` com 0002, 0020 e 0202 pelo caminho.
 avisar, e como vêm dos mais recentes para trás eram os anos antigos que
 faltavam.
 
+**Barra em baixo, no telemóvel** (`.prendas-barra`, abaixo dos 640 px): os
+dois botões de criar, sempre à mão. Está no `index.html`, fora do
+`#prendas-conteudo`, e aí os botões dos cabeçalhos escondem-se. **Ao criar ou
+dividir, o ecrã vai para a prenda nova** (`mostrarAoPintar()` antes de
+repintar), com um contorno verde que se apaga; se um filtro a escondesse, é
+limpo.
+
 ### Dois eixos: origem e direcção
 
 - **Origem** — a prenda vem de um movimento, ou é um registo manual
@@ -630,9 +637,20 @@ seguram isto: `fin_gifts_direction_chk`, `fin_gifts_origem_chk` (movimento
 **ou** data própria) e `fin_gifts_mov_dada_chk` (um movimento nunca é
 recebida).
 
-**Quem deu e quem recebeu saem da mesma lista de pessoas** (`giver_id` e
-`recipient_id`, ambos para `fin_gift_recipients`). A mesma pessoa dá e
+**Quem deu e quem recebeu saem da mesma lista de pessoas** (`giver_ids` e
+`recipient_ids`, com ids do `fin_gift_recipients`). A mesma pessoa dá e
 recebe conforme a ocasião; duas listas partiam-lhe os totais ao meio.
+
+**Várias pessoas de cada lado** (migração 016). Colunas `uuid[]` na própria
+prenda e não uma tabela de ligação: grava-se num pedido só. Não há chave
+estrangeira, o que é aceitável porque a app só arquiva pessoas, nunca as
+apaga. O `giver_id` e o `recipient_id` antigos **continuam a ser escritos**,
+com a primeira pessoa da lista (`camposPessoas()`), para se poder voltar à
+versão anterior — não os escrever à parte. Ler sempre pelo `idsDe()`. Nos
+resumos, o valor divide-se em **partes iguais** (`repartir()`), para a soma
+das linhas bater certo com o total. Na linha é um botão que abre uma janela
+com as pessoas para marcar; um `<select multiple>` é impraticável no telemóvel.
+
 **Dívida de nomenclatura:** a tabela chama-se `gift_recipients` mas já
 guarda também quem dá — mesmo caso do `fin_bank_accounts`.
 
@@ -678,7 +696,7 @@ Uma barra só — pesquisa no título, evento e pessoa — **partilhada pelas du
 tabelas**. A mesma pessoa aparece dos dois lados conforme a ocasião, e
 escolhê-la mostra de uma vez o que lhe foi dado e o que ela deu.
 
-- **A pessoa é procurada nos dois papéis**, `giver_id` ou `recipient_id`.
+- **A pessoa é procurada nos dois papéis**, e basta ser uma das várias.
 - Não são caixas no cabeçalho das colunas: a tabela já precisa de 880 px e
   desliza na horizontal, por isso filtrar a coluna «Para» obrigava a
   arrastar a tabela só para chegar à caixa.

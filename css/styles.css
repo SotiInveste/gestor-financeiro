@@ -383,6 +383,9 @@ body {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 24px;
   max-width: 420px; width: 100%;
+  /* Mais alto do que o ecrã, desliza por dentro: senão os botões
+     ficavam fora do alcance no telemóvel. */
+  max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto;
 }
 .modal h3 { margin: 0 0 10px; font-size: 16px; }
 .modal p { margin: 0 0 16px; color: var(--text-soft); line-height: 1.5; }
@@ -1524,6 +1527,46 @@ body {
 .prenda-preco-fixo { font-weight: 700; font-size: 13px; white-space: nowrap; }
 .prenda-img.fixa { border-style: solid; }
 
+/* ═══ Várias pessoas numa prenda ═══
+   Na linha, um botão com os nomes, do tamanho dos campos ao lado. Na
+   janela, uma pessoa por botão, que se liga e desliga. */
+.prenda-pessoas {
+  width: 100%; min-width: 120px; padding: 4px 8px;
+  border: 1px solid var(--blue); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+  font-family: inherit; font-size: 12px; line-height: 1.4;
+  text-align: left; cursor: pointer;
+}
+.prenda-pessoas.vazio { color: var(--muted); }
+
+.pessoas-escolha {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  max-height: 200px; overflow-y: auto;
+  margin-bottom: 14px; padding: 2px;
+}
+.modal p.pessoas-vazio { margin-bottom: 12px; font-size: 13px; }
+/* Qualificados com .modal: desfazem o que os rótulos e os campos do
+   modal levam. */
+.modal label.pessoa-chip {
+  position: relative; display: inline-flex; margin: 0;
+  text-transform: none; letter-spacing: 0; cursor: pointer;
+}
+.modal .pessoa-chip input {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; padding: 0; opacity: 0; cursor: pointer;
+}
+.pessoa-chip span {
+  padding: 8px 14px; border: 1px solid var(--border-input);
+  border-radius: 999px; background: var(--surface); color: var(--text);
+  font-size: 13px;
+}
+.pessoa-chip input:checked + span {
+  border-color: var(--green); background: var(--tint-green-bg);
+  color: var(--green); font-weight: 600;
+}
+.pessoa-chip input:checked + span::before { content: "✓ "; }
+.pessoa-chip input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 1px; }
+
 @media (max-width: 640px) {
   /* Nas dadas não há «De»: o «Para» fica com a linha inteira. */
   .prendas-card.prendas-dadas .prendas-table tbody tr {
@@ -1535,5 +1578,37 @@ body {
       "accoes accoes accoes accoes";
   }
   .prendas-card .prenda-titulo-fixo { font-size: 15px; }
+  .prendas-card .prenda-pessoas { min-width: 0; min-height: 40px; font-size: 14px; }
   .prendas-card .prenda-preco-fixo { display: block; font-size: 15px; text-align: right; }
 }
+
+/* ═══ Prendas: barra em baixo, no telemóvel ═══
+   Criar uma prenda estava no cabeçalho de cada lista: com muitas, era
+   preciso subir ou descer tudo para lá chegar. Os dos cabeçalhos saem
+   aqui, que eram os mesmos dois botões. */
+.prendas-barra { display: none; }
+
+@media (max-width: 640px) {
+  .prendas-barra {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    display: flex; gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .prendas-barra .btn { flex: 1; min-height: 44px; padding-inline: 8px; }
+  .prendas-head-dir [data-accao="novo-manual"] { display: none; }
+
+  /* Lugar para a barra: o fim da lista e os avisos ficam acima dela. */
+  #page-prendas { padding-bottom: 40px; }
+  body:has(#page-prendas:not(.hidden)) .toast-container {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ═══ Prenda acabada de criar ═══
+   Um contorno que se apaga sozinho, para se ver qual é. */
+.prendas-table tr.acabada-de-criar {
+  outline: 2px solid transparent; outline-offset: -2px;
+  animation: prenda-criada 2.5s ease-out;
+}
+@keyframes prenda-criada { 0%, 60% { outline-color: var(--green); } }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>GestorFin — Gestão de Despesas</title>
-  <link rel="stylesheet" href="css/styles.css?v=64">
+  <link rel="stylesheet" href="css/styles.css?v=65">
 
   <!-- PWA: instalável no Android. Caminhos relativos de propósito —
        a app vive em /gestor-financeiro/ e não na raiz do domínio. -->
@@ -304,6 +304,15 @@
         </div>
 
         <div id="prendas-conteudo"></div>
+
+        <!-- Só no telemóvel: criar uma prenda sem ter de subir ou descer
+             a lista até ao cabeçalho de cada secção. -->
+        <div class="prendas-barra" role="toolbar" aria-label="Criar prenda">
+          <button type="button" class="btn btn-outline" data-accao="novo-manual"
+            data-dir="given">+ Prenda dada</button>
+          <button type="button" class="btn btn-outline" data-accao="novo-manual"
+            data-dir="received">+ Prenda recebida</button>
+        </div>
       </section>
 
       <section id="page-categorias" class="page hidden">

@@ -447,25 +447,35 @@ export async function fetchGifts() {
   return data || [];
 }
 
-export async function insertGift(row) {
-  const { data, error } = await sb
-    .from("fin_gifts")
-    .insert({ ...row, user_id: currentUserId })
-    .select()
-    .single();
+/**
+ * Grava uma prenda, com ou sem a migração 016 corrida.
+ *
+ * As listas de pessoas (giver_ids, recipient_ids) são dela. Sem elas
+ * na base de dados grava-se o resto, que inclui a primeira pessoa nas
+ * colunas antigas — só fica por gravar uma segunda pessoa, e aí o
+ * erro tem de chegar a quem está a escolher.
+ */
+async function gravarGift(campos, pedido) {
+  let { data, error } = await pedido(campos);
+  if (error && /giver_ids|recipient_ids/.test(error.message || "")) {
+    const { giver_ids = [], recipient_ids = [], ...resto } = campos;
+    if (giver_ids.length > 1 || recipient_ids.length > 1) {
+      throw new Error("Para ter várias pessoas falta correr a migração 016 no Supabase.");
+    }
+    ({ data, error } = await pedido(resto));
+  }
   if (error) throw error;
   return data;
 }
 
+export async function insertGift(row) {
+  return gravarGift({ ...row, user_id: currentUserId }, campos =>
+    sb.from("fin_gifts").insert(campos).select().single());
+}
+
 export async function updateGift(id, patch) {
-  const { data, error } = await sb
-    .from("fin_gifts")
-    .update(patch)
-    .eq("id", id)
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
+  return gravarGift(patch, campos =>
+    sb.from("fin_gifts").update(campos).eq("id", id).select().single());
 }
 
 /** Apagar mesmo: uma prenda não é histórico financeiro, o movimento é. */

@@ -12,9 +12,10 @@
 // já que uma prenda recebida não tem movimento nenhum por trás.
 //
 // Quem deu e quem recebeu saem da MESMA lista de pessoas: a mesma
-// pessoa dá e recebe conforme a ocasião.
+// pessoa dá e recebe conforme a ocasião. De cada lado pode haver
+// várias: uma prenda dos avós é dos dois.
 //
-// Módulo isolado, com as suas tabelas (migrações 010 a 012). Se
+// Módulo isolado, com as suas tabelas (migrações 010 a 016). Se
 // falhar, o resto da aplicação continua a andar.
 // ═══════════════════════════════════════════════════════════
 
@@ -99,13 +100,46 @@ export function initPrendasPage() {
   if (pe) pe.onchange = () => { filtros.pessoa = pe.value; renderPrendasPage(); };
 
   const limpar = document.getElementById("prendas-limpar");
-  if (limpar) limpar.onclick = () => {
-    filtros.texto = ""; filtros.evento = ""; filtros.pessoa = "";
-    if (busca) busca.value = "";
-    if (ev) ev.value = "";
-    if (pe) pe.value = "";
-    renderPrendasPage();
-  };
+  if (limpar) limpar.onclick = () => { limparFiltros(); renderPrendasPage(); };
+}
+
+/** Repõe os filtros e os campos. Não repinta. */
+function limparFiltros() {
+  filtros.texto = ""; filtros.evento = ""; filtros.pessoa = "";
+  ["prendas-busca", "prendas-evento", "prendas-pessoa"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+}
+
+// ═══ Ir para a prenda criada ═══
+
+// Id da prenda a mostrar na próxima pintura.
+let aMostrar = null;
+
+/**
+ * Marca uma prenda acabada de criar para o ecrã ir até ela.
+ *
+ * Só marca: quem cria repinta a seguir, e às vezes noutro ano. Um
+ * filtro que a escondesse é limpo — ir para uma prenda que não está à
+ * vista não levava a lado nenhum.
+ */
+function mostrarAoPintar(p) {
+  aMostrar = p.id;
+  const mov = p.transaction_id
+    ? state.transactions.find(t => t.id === p.transaction_id) : null;
+  if (haFiltro() && !passaFiltro(p, mov)) limparFiltros();
+}
+
+function irParaPrenda() {
+  if (!aMostrar) return;
+  const linha = document.querySelector(`#prendas-conteudo tr[data-gift="${aMostrar}"]`);
+  aMostrar = null;
+  if (!linha) return;
+  // Directo, sem deslizar: numa lista comprida a animação demorava, e
+  // um toque a meio parava-a antes de chegar.
+  linha.scrollIntoView({ block: "center" });
+  linha.classList.add("acabada-de-criar");
 }
 
 /**
@@ -160,7 +194,8 @@ function passaFiltro(p, mov) {
   }
 
   if (filtros.pessoa &&
-      p.giver_id !== filtros.pessoa && p.recipient_id !== filtros.pessoa) return false;
+      !idsDe(p, "giver").includes(filtros.pessoa) &&
+      !idsDe(p, "recipient").includes(filtros.pessoa)) return false;
 
   return true;
 }
@@ -275,7 +310,7 @@ export async function renderPrendasPage() {
                       : "Sem prendas dadas neste ano.",
       blocos: dadas, eventos, categorias,
     }) +
-    resumoHTML("Por quem recebeu", dadas, "recipient_id", !filtrado) +
+    resumoHTML("Por quem recebeu", dadas, "recipient", !filtrado) +
     seccao({
       id: "recebidas",
       titulo: "Prendas recebidas",
@@ -284,9 +319,10 @@ export async function renderPrendasPage() {
                       : "Sem prendas recebidas neste ano.",
       blocos: recebidas, eventos, categorias,
     }) +
-    (recebidas.length ? resumoHTML("Por quem deu", recebidas, "giver_id", false) : "");
+    (recebidas.length ? resumoHTML("Por quem deu", recebidas, "giver", false) : "");
 
   ligarEventos(categorias);
+  irParaPrenda();
 }
 
 /**
@@ -332,13 +368,90 @@ function nomePessoa(id) {
   return pessoas.find(r => r.id === id)?.name || null;
 }
 
-function opcoesPessoa(selecionado, vazio) {
-  const activas = pessoas.filter(r => !r.archived_at || r.id === selecionado);
-  return `<option value="">${vazio}</option>` +
-    activas.map(r =>
-      `<option value="${r.id}"${r.id === selecionado ? " selected" : ""}>` +
-      `${esc(r.name)}${r.archived_at ? " (arquivada)" : ""}</option>`).join("") +
-    `<option value="__novo__">+ Nova pessoa…</option>`;
+// ═══ Várias pessoas por prenda ═══
+//
+// O papel é "giver" (quem deu) ou "recipient" (quem recebeu).
+
+/**
+ * As pessoas de uma prenda, num papel.
+ *
+ * Sem a migração 016 não há lista, e vale a coluna antiga, de uma
+ * pessoa só.
+ */
+function idsDe(p, papel) {
+  const lista = p[`${papel}_ids`];
+  if (Array.isArray(lista)) return lista;
+  const id = p[`${papel}_id`];
+  return id ? [id] : [];
+}
+
+/**
+ * O que se grava: a lista, e a primeira pessoa na coluna antiga.
+ *
+ * As duas sempre juntas. É o que deixa voltar à versão anterior da
+ * app, ou correr a migração outra vez, sem perder nem ressuscitar
+ * ninguém.
+ */
+const camposPessoas = (papel, ids) => ({
+  [`${papel}_ids`]: ids,
+  [`${papel}_id`]: ids[0] || null,
+});
+
+/** «Mãe, Pai», ou vazio. */
+const nomesDe = ids => ids.map(nomePessoa).filter(Boolean).join(", ");
+
+/**
+ * Pessoas para marcar, em botões que se ligam e desligam.
+ *
+ * As arquivadas só aparecem se já lá estiverem: senão, abrir e
+ * guardar tirava-as sem ninguém dar por isso.
+ */
+function escolhaPessoas(papel, ids = []) {
+  const lista = pessoas.filter(r => !r.archived_at || ids.includes(r.id));
+  if (!lista.length) return `<p class="pessoas-vazio">Ainda não há pessoas.</p>`;
+  return `<div class="pessoas-escolha">${lista.map(r => `
+    <label class="pessoa-chip">
+      <input type="checkbox" data-field="${papel}:${r.id}"${ids.includes(r.id) ? " checked" : ""}>
+      <span>${esc(r.name)}${r.archived_at ? " (arquivada)" : ""}</span>
+    </label>`).join("")}</div>`;
+}
+
+/**
+ * As marcadas, a partir do que o modal devolveu.
+ *
+ * Quem já lá estava mantém o lugar e os novos vão para o fim: a
+ * primeira pessoa é a que fica na coluna antiga.
+ */
+function pessoasMarcadas(res, papel, antes = []) {
+  const marcadas = pessoas.map(r => r.id).filter(id => res[`${papel}:${id}`]);
+  return [
+    ...antes.filter(id => marcadas.includes(id)),
+    ...marcadas.filter(id => !antes.includes(id)),
+  ];
+}
+
+/** Abre a escolha. Devolve os ids, ou null se for cancelada. */
+async function pedirPessoas(papel, antes, titulo) {
+  const res = await confirmModal({
+    title: papel === "giver" ? "Quem deu" : "Quem recebeu",
+    text: titulo ? `«${titulo}». Podes marcar mais do que uma pessoa.`
+                 : "Podes marcar mais do que uma pessoa.",
+    okLabel: "Guardar",
+    extraHTML: escolhaPessoas(papel, antes) +
+      `<label for="pessoa-nova">Acrescentar uma pessoa nova</label>
+       <input type="text" id="pessoa-nova" data-field="nova" placeholder="Nome" autocomplete="off">`,
+  });
+  if (!res) return null;
+
+  const ids = pessoasMarcadas(res, papel, antes);
+  const nome = (res.nova || "").trim();
+  if (!nome) return ids;
+
+  // Escrever um nome que já existe é escolher essa pessoa.
+  const existente = pessoas.find(r => simplificar(r.name) === simplificar(nome));
+  const nova = existente || await inserirPessoa(nome);
+  if (!nova) return null;
+  return ids.includes(nova.id) ? ids : [...ids, nova.id];
 }
 
 function opcoesEvento(categorias, selecionado) {
@@ -538,10 +651,16 @@ function linhaHTML(p, { primeira, mov, resta, eventos, categorias, comDe = true 
       ? texto(eventos.get(p.event_category_id))
       : `<select class="inline prenda-evento-sel">${opcoesEvento(categorias, p.event_category_id)}</select>`;
 
-  const celulaPessoa = (classe, campo, id, vazio) => `
+  const celulaPessoa = (classe, papel, vazio) => {
+    const nomes = nomesDe(idsDe(p, papel));
+    return `
       <td class="${classe}">${fixa
-        ? `<span class="prenda-fixo">${texto(nomePessoa(id))}</span>`
-        : `<select class="inline ${campo}">${opcoesPessoa(id, vazio)}</select>`}</td>`;
+        ? `<span class="prenda-fixo">${texto(nomes)}</span>`
+        : `<button type="button" class="prenda-pessoas${nomes ? "" : " vazio"}"
+            data-accao="pessoas" data-papel="${papel}"
+            title="${papel === "giver" ? "Escolher quem deu" : "Escolher quem recebeu"}"
+            >${nomes ? esc(nomes) : vazio}</button>`}</td>`;
+  };
 
   return `
     <tr data-gift="${p.id}" data-tx="${mov ? mov.id : ""}" class="${classes}">
@@ -552,8 +671,8 @@ function linhaHTML(p, { primeira, mov, resta, eventos, categorias, comDe = true 
         : `<input type="text" class="inline prenda-titulo" value="${esc(p.title)}"
             placeholder="Título da prenda">`}</td>
       <td class="prenda-evento">${celulaEvento}</td>
-      ${comDe ? celulaPessoa("prenda-c-de", "prenda-dador", p.giver_id, "— quem deu —") : ""}
-      ${celulaPessoa("prenda-c-para", "prenda-recetor", p.recipient_id, "— quem recebeu —")}
+      ${comDe ? celulaPessoa("prenda-c-de", "giver", "— quem deu —") : ""}
+      ${celulaPessoa("prenda-c-para", "recipient", "— quem recebeu —")}
       <td class="cell-amount">${fixa
         ? `<span class="prenda-preco-fixo">${fmt(Number(p.price || 0))}</span>`
         : `<input type="number" step="0.01" min="0" class="inline prenda-preco"
@@ -577,7 +696,23 @@ function linhaHTML(p, { primeira, mov, resta, eventos, categorias, comDe = true 
 }
 
 /**
+ * Um valor em partes iguais, ao cêntimo.
+ *
+ * Os cêntimos que sobram vão um a um para os primeiros: 10 € por três
+ * dá 3,34 + 3,33 + 3,33, e a soma continua a ser 10 €.
+ */
+function repartir(valor, partes) {
+  const cent = Math.round(valor * 100);
+  const base = Math.floor(cent / partes);
+  const resto = cent - base * partes;
+  return Array.from({ length: partes }, (_, i) => (base + (i < resto ? 1 : 0)) / 100);
+}
+
+/**
  * Total por pessoa, no papel indicado.
+ *
+ * Uma prenda de várias pessoas divide-se por elas em partes iguais.
+ * Contada por inteiro a cada uma, a soma das linhas passava do total.
  *
  * Nas dadas, duas linhas cinzentas separam o que ainda não está
  * arrumado, e são coisas diferentes: «Sem destinatário» (prendas sem
@@ -587,7 +722,7 @@ function linhaHTML(p, { primeira, mov, resta, eventos, categorias, comDe = true 
  * Nas recebidas não há «Por atribuir»: não há movimento para
  * reconciliar, o valor é o que se escreveu.
  */
-function resumoHTML(titulo, blocos, campo, comPorAtribuir) {
+function resumoHTML(titulo, blocos, papel, comPorAtribuir) {
   const totais = new Map();
   let atribuido = 0;
   let porAtribuir = 0;
@@ -598,8 +733,12 @@ function resumoHTML(titulo, blocos, campo, comPorAtribuir) {
       const v = Number(p.price || 0);
       soma += v;
       atribuido += v;
-      const chave = p[campo] || "";
-      totais.set(chave, (totais.get(chave) || 0) + v);
+      const ids = idsDe(p, papel);
+      const chaves = ids.length ? ids : [""];
+      const partes = repartir(v, chaves.length);
+      chaves.forEach((chave, i) => {
+        totais.set(chave, (totais.get(chave) || 0) + partes[i]);
+      });
     });
     if (comPorAtribuir && b.mov) {
       porAtribuir += Math.max(0, Number((Math.abs(Number(b.mov.amount)) - soma).toFixed(2)));
@@ -685,7 +824,8 @@ async function subirImagem(giftId, file) {
 function ligarEventos(categorias) {
   const wrap = document.getElementById("prendas-conteudo");
 
-  wrap.querySelectorAll('[data-accao="novo-manual"]').forEach(btn => {
+  // Os dos cabeçalhos e os da barra do telemóvel, que está fora do wrap.
+  document.querySelectorAll('#page-prendas [data-accao="novo-manual"]').forEach(btn => {
     btn.onclick = () => criarManual(btn.dataset.dir, categorias);
   });
 
@@ -697,23 +837,17 @@ function ligarEventos(categorias) {
     const campo = sel => row.querySelector(sel);
     const titulo = campo(".prenda-titulo");
     const preco = campo(".prenda-preco");
-    const dador = campo(".prenda-dador");
-    const recetor = campo(".prenda-recetor");
     const dataEl = campo(".prenda-data");
     const eventoEl = campo(".prenda-evento-sel");
     const ficheiro = campo(".prenda-ficheiro");
 
-    const pessoaDe = el => (el.value && el.value !== "__novo__" ? el.value : null);
-
-    // Numa linha validada não há campos, e nas dadas não há «De»: só
-    // vai para a base de dados o que está no ecrã. O que não está fica
-    // como estava, em vez de ser gravado a nulo.
+    // Numa linha validada não há campos: só vai para a base de dados o
+    // que está no ecrã. O que não está fica como estava, em vez de ser
+    // gravado a nulo. As pessoas gravam-se à parte, na sua janela.
     const valores = () => {
       const v = {};
       if (titulo) v.title = titulo.value.trim();
       if (preco) v.price = Number(preco.value) || 0;
-      if (dador) v.giver_id = pessoaDe(dador);
-      if (recetor) v.recipient_id = pessoaDe(recetor);
       // Só os manuais têm data e evento próprios; nos movimentos
       // vêm de lá e enviá-los aqui sobrescrevia-os com nulos.
       // Uma data a meio não vai: fica a que estava.
@@ -762,18 +896,33 @@ function ligarEventos(categorias) {
     };
     if (eventoEl) eventoEl.onchange = gravar;
 
-    [dador, recetor].filter(Boolean).forEach(sel => {
-      sel.onchange = async () => {
-        if (sel.value === "__novo__") {
-          const nova = await criarPessoa();
-          // Sem pessoa nova, volta ao que estava — "+ Nova pessoa…"
-          // não é um valor gravável.
-          sel.value = nova ? nova.id : "";
-          if (!nova) return;
+    const escolherPessoas = async papel => {
+      // Lida no momento, e não quando a linha foi pintada: uma linha
+      // virtual pode ter sido gravada entretanto, ao sair do título.
+      const actual = () => prendas.find(p =>
+        virtual ? p.transaction_id === txId : p.id === giftId);
+
+      const antes = idsDe(actual() || {}, papel);
+      const ids = await pedirPessoas(papel, antes, titulo?.value.trim());
+      if (!ids) return;
+
+      try {
+        const campos = camposPessoas(papel, ids);
+        const existente = actual();
+        if (existente) {
+          const act = await db.updateGift(existente.id, campos);
+          prendas = prendas.map(p => (p.id === act.id ? act : p));
+        } else {
+          await garantir(campos);
         }
-        await gravar();
-      };
-    });
+      } catch (err) {
+        console.error("Erro ao gravar as pessoas da prenda:", err);
+        toast(/migração 016/.test(err?.message || "")
+          ? err.message
+          : "Não foi possível gravar as pessoas.", "err");
+      }
+      await renderPrendasPage();
+    };
 
     if (ficheiro) {
       ficheiro.onchange = async () => {
@@ -804,6 +953,7 @@ function ligarEventos(categorias) {
               { fixa: row.classList.contains("fixa") });
           }
           else if (accao === "trocar-direccao") await trocarDireccao(giftId);
+          else if (accao === "pessoas") await escolherPessoas(btn.dataset.papel);
         } finally {
           btn.disabled = false;
         }
@@ -887,6 +1037,7 @@ async function dividir(txId, garantir, virtual) {
       title: "", price: resta, recipient_id: null, giver_id: null,
     });
     prendas.push(nova);
+    mostrarAoPintar(nova);
     await renderPrendasPage();
   } catch (err) {
     console.error("Erro ao dividir a prenda:", err);
@@ -935,9 +1086,9 @@ async function criarManual(direccao, categorias) {
       <label>Evento</label>
       <select data-field="evento">${opcoesEvento(categorias, null)}</select>
       <label>Quem deu</label>
-      <select data-field="dador">${opcoesPessoaSimples(null)}</select>
+      ${escolhaPessoas("giver")}
       <label>Quem recebeu</label>
-      <select data-field="recetor">${opcoesPessoaSimples(null)}</select>
+      ${escolhaPessoas("recipient")}
       <label>Valor (€)</label>
       <input type="number" step="0.01" min="0" data-field="preco" value="0.00">`,
   });
@@ -952,11 +1103,12 @@ async function criarManual(direccao, categorias) {
       gift_date: res.data,
       title: (res.titulo || "").trim(),
       event_category_id: res.evento || null,
-      giver_id: res.dador || null,
-      recipient_id: res.recetor || null,
+      ...camposPessoas("giver", pessoasMarcadas(res, "giver")),
+      ...camposPessoas("recipient", pessoasMarcadas(res, "recipient")),
       price: Number(res.preco) || 0,
     });
     prendas.push(nova);
+    mostrarAoPintar(nova);
     if (anoDe(nova.gift_date)) {
       toast("Prenda registada.", "ok");
       await renderPrendasPage();
@@ -968,16 +1120,10 @@ async function criarManual(direccao, categorias) {
     }
   } catch (err) {
     console.error("Erro ao criar a prenda manual:", err);
-    toast("Não foi possível criar a prenda.", "err");
+    toast(/migração 016/.test(err?.message || "")
+      ? err.message
+      : "Não foi possível criar a prenda.", "err");
   }
-}
-
-/** Sem a opção "+ Nova pessoa…": dentro do modal não há onde a criar. */
-function opcoesPessoaSimples(selecionado) {
-  return `<option value="">— ninguém —</option>` +
-    pessoas.filter(r => !r.archived_at).map(r =>
-      `<option value="${r.id}"${r.id === selecionado ? " selected" : ""}>${esc(r.name)}</option>`
-    ).join("");
 }
 
 // ═══ Pessoas ═══
@@ -991,9 +1137,13 @@ async function criarPessoa() {
     extraHTML: `<label>Nome</label><input type="text" data-field="nome">`,
   });
   if (!res || !res.nome?.trim()) return null;
+  return inserirPessoa(res.nome.trim());
+}
 
+/** Devolve a pessoa criada, ou null se falhar (já com o aviso dado). */
+async function inserirPessoa(nome) {
   try {
-    const nova = await db.insertGiftRecipient(res.nome.trim());
+    const nova = await db.insertGiftRecipient(nome);
     pessoas.push(nova);
     toast("Pessoa criada.", "ok");
     return nova;
